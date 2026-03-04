@@ -1,0 +1,68 @@
+import { ScrollView } from "std-widgets.slint";
+
+export component App inherits Window {
+    title: "ICAP Monitor";
+    icon: @image-url("../assets/icon.png");
+    min-width: 400px;
+    min-height: 300px;
+    preferred-width: 600px;
+    preferred-height: 500px;
+
+    in-out property <bool> running: false;
+    in-out property <string> content-text: "";
+
+    callback toggle-running();
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        Rectangle {
+            height: 32px;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 72px;
+                    height: 32px;
+                    border-radius: 4px;
+                    background: btn-touch.has-hover ? rgb(58, 73, 210) : rgb(74, 91, 242);
+
+                    Text {
+                        text: running ? "Stop" : "Start";
+                        color: white;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    btn-touch := TouchArea {
+                        clicked => { toggle-running(); }
+                        mouse-cursor: pointer;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            border-color: #cccccc;
+            border-width: 1px;
+            border-radius: 4px;
+            background: running ? white : #d0d0d0;
+
+            ScrollView {
+                VerticalLayout {
+                    padding: 10px;
+                    TextInput {
+                        text: content-text;
+                        color: black;
+                        read-only: !running;
+                        enabled: running;
+                        wrap: word-wrap;
+                        horizontal-alignment: left;
+                        vertical-alignment: top;
+                    }
+                }
+            }
+        }
+    }
+}

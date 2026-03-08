@@ -1,0 +1,140 @@
+export component LoginDialog inherits VerticalLayout {
+    property <string> company: "";
+    property <string> username: "";
+    property <string> password: "";
+    in property <string> error-message: "";
+    property <bool> login-enabled: company != "" && username != "" && password != "";
+
+    callback login(string, string, string);
+
+    init => { company-input.focus(); }
+
+    padding: 0;
+    alignment: center;
+
+    HorizontalLayout {
+        alignment: center;
+
+        VerticalLayout {
+            spacing: 12px;
+            width: 300px;
+
+            Text {
+                text: "ICAP Monitor";
+                font-size: 20px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Sign in to continue";
+                font-size: 13px;
+                color: #666666;
+                horizontal-alignment: center;
+            }
+
+            Rectangle { height: 8px; }
+
+            Text { text: "Company"; font-size: 13px; }
+            Rectangle {
+                height: 32px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: company-input.has-focus ? rgb(74, 91, 242) : #cccccc;
+                background: white;
+
+                company-input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    vertical-alignment: center;
+                    font-size: 14px;
+                    color: black;
+                    text <=> company;
+
+                }
+            }
+
+            Text { text: "Username"; font-size: 13px; }
+            Rectangle {
+                height: 32px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: username-input.has-focus ? rgb(74, 91, 242) : #cccccc;
+                background: white;
+
+                username-input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    vertical-alignment: center;
+                    font-size: 14px;
+                    color: black;
+                    text <=> username;
+
+                }
+            }
+
+            Text { text: "Password"; font-size: 13px; }
+            Rectangle {
+                height: 32px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: password-input.has-focus ? rgb(74, 91, 242) : #cccccc;
+                background: white;
+
+                password-input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    vertical-alignment: center;
+                    font-size: 14px;
+                    color: black;
+                    input-type: InputType.password;
+                    text <=> password;
+
+                    accepted => {
+                        if login-enabled {
+                            login(company, username, password);
+                        }
+                    }
+                }
+            }
+
+            if error-message != "": Rectangle {
+                height: 20px;
+                Text {
+                    text: error-message;
+                    color: #cc0000;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            Rectangle { height: 4px; }
+
+            Rectangle {
+                height: 36px;
+                border-radius: 4px;
+                background: login-enabled
+                    ? (login-btn.has-hover ? rgb(58, 73, 210) : rgb(74, 91, 242))
+                    : #a0a0a0;
+
+                Text {
+                    text: "Sign In";
+                    color: white;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                login-btn := TouchArea {
+                    clicked => {
+                        if login-enabled {
+                            login(company, username, password);
+                        }
+                    }
+                    mouse-cursor: login-enabled ? pointer : default;
+                }
+            }
+        }
+    }
+}

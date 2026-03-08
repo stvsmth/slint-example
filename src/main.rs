@@ -24,8 +24,112 @@ perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque l
 rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta \
 sunt explicabo.";
 
+const AUTH_INVALID_CREDENTIALS: &str = "Invalid username or password";
+
+/// Mock auth POST — returns 401 for "wrongpassword", 200 otherwise.
+fn mock_authenticate(_company: &str, _username: &str, password: &str) -> Result<(), (u16, String)> {
+    // TODO: POST to auth endpoint with basic auth
+    // let url = format!("https://{}.example.com/api/auth", company);
+    // let credentials = base64::encode(format!("{}:{}", username, password));
+    // ... HTTP request with Authorization: Basic {credentials}
+    if password == "wrongpassword" {
+        Err((401, AUTH_INVALID_CREDENTIALS.to_string()))
+    } else {
+        Ok(())
+    }
+}
+
+/// Maps an auth result to (logged_in, error_message) for UI state updates.
+fn login_result_to_state(result: Result<(), (u16, String)>) -> (bool, slint::SharedString) {
+    match result {
+        Ok(()) => (true, Default::default()),
+        Err((_status, msg)) => (false, msg.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_succeeds_with_valid_password() {
+        assert!(mock_authenticate("acme", "user", "correctpassword").is_ok());
+    }
+
+    #[test]
+    fn auth_fails_with_wrong_password() {
+        let err = mock_authenticate("acme", "user", "wrongpassword").unwrap_err();
+        assert_eq!(err.0, 401);
+        assert_eq!(err.1, AUTH_INVALID_CREDENTIALS);
+    }
+
+    #[test]
+    fn auth_succeeds_with_empty_password() {
+        assert!(mock_authenticate("acme", "user", "").is_ok());
+    }
+
+    slint::slint! {
+        import { LoginDialog } from "../ui/login.slint";
+
+        export component TestApp inherits Window {
+            width: 400px;
+            height: 400px;
+
+            in-out property <bool> logged-in: false;
+            in-out property <string> login-error: "";
+
+            callback login(string, string, string);
+
+            if !logged-in: LoginDialog {
+                error-message: root.login-error;
+                login(company, username, password) => {
+                    root.login(company, username, password);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ui_login_flow() {
+        let app = TestApp::new().unwrap();
+        let app_weak = app.as_weak();
+        app.on_login(move |company, username, password| {
+            let app = app_weak.upgrade().unwrap();
+            let (logged_in, error) = login_result_to_state(mock_authenticate(&company, &username, &password));
+            app.set_logged_in(logged_in);
+            app.set_login_error(error);
+        });
+
+        // starts on login screen
+        assert!(!app.get_logged_in());
+        assert_eq!(app.get_login_error(), "");
+
+        // wrong password shows error, stays on login
+        app.invoke_login("acme".into(), "user".into(), "wrongpassword".into());
+        assert!(!app.get_logged_in());
+        assert_eq!(app.get_login_error(), AUTH_INVALID_CREDENTIALS);
+
+        // correct password clears error and logs in
+        app.invoke_login("acme".into(), "user".into(), "goodpass".into());
+        assert!(app.get_logged_in());
+        assert_eq!(app.get_login_error(), "");
+    }
+}
+
 fn main() {
     let app = App::new().unwrap();
+
+    let app_weak = app.as_weak();
+    app.on_login(move |company, username, password| {
+        let app = app_weak.upgrade().unwrap();
+        let result = mock_authenticate(&company, &username, &password);
+        if let Err((status, ref msg)) = result {
+            eprintln!("Auth failed ({status}): {msg}");
+        }
+        let (logged_in, error) = login_result_to_state(result);
+        app.set_logged_in(logged_in);
+        app.set_login_error(error);
+    });
 
     let app_weak = app.as_weak();
     app.on_toggle_running(move || {

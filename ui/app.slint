@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { TextEdit } from "std-widgets.slint";
 import { LoginDialog } from "login.slint";
 
 export component App inherits Window {
@@ -66,26 +66,12 @@ export component App inherits Window {
             }
         }
 
-        Rectangle {
-            border-color: #cccccc;
-            border-width: 1px;
-            border-radius: 4px;
-            background: running ? white : #d0d0d0;
-
-            ScrollView {
-                VerticalLayout {
-                    padding: 10px;
-                    TextInput {
-                        text: content-text;
-                        color: black;
-                        read-only: !running;
-                        enabled: running;
-                        wrap: word-wrap;
-                        horizontal-alignment: left;
-                        vertical-alignment: top;
-                    }
-                }
-            }
+        TextEdit {
+            text <=> content-text;
+            read-only: !running;
+            enabled: running;
+            wrap: word-wrap;
+            horizontal-alignment: left;
         }
     }
 }

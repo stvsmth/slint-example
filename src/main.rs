@@ -151,8 +151,14 @@ mod tests {
     #[test]
     fn credential_roundtrip() {
         let creds = vec![
-            SavedCredential { company: "acme".into(), username: "alice".into() },
-            SavedCredential { company: "globex".into(), username: "bob".into() },
+            SavedCredential {
+                company: "acme".into(),
+                username: "alice".into(),
+            },
+            SavedCredential {
+                company: "globex".into(),
+                username: "bob".into(),
+            },
         ];
         let json = serde_json::to_string(&creds).unwrap();
         let loaded: Vec<SavedCredential> = serde_json::from_str(&json).unwrap();
@@ -198,11 +204,18 @@ mod tests {
 
         // --- credential selection ---
         let creds = vec![
-            SavedCredential { company: "acme".into(), username: "alice".into() },
-            SavedCredential { company: "globex".into(), username: "bob".into() },
+            SavedCredential {
+                company: "acme".into(),
+                username: "alice".into(),
+            },
+            SavedCredential {
+                company: "globex".into(),
+                username: "bob".into(),
+            },
         ];
 
-        let labels: Vec<slint::SharedString> = creds.iter().map(|c| c.display_label().into()).collect();
+        let labels: Vec<slint::SharedString> =
+            creds.iter().map(|c| c.display_label().into()).collect();
         let model = Rc::new(slint::VecModel::from(labels));
         app.set_saved_credential_labels(model.into());
 
@@ -229,7 +242,8 @@ mod tests {
         let app_weak = app.as_weak();
         app.on_login(move |company, username, password, _remember| {
             let app = app_weak.upgrade().unwrap();
-            let (logged_in, error) = login_result_to_state(mock_authenticate(&company, &username, &password));
+            let (logged_in, error) =
+                login_result_to_state(mock_authenticate(&company, &username, &password));
             app.set_logged_in(logged_in);
             app.set_login_error(error);
         });

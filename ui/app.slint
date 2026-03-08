@@ -11,16 +11,28 @@ export component App inherits Window {
 
     in-out property <bool> logged-in: false;
     in-out property <string> login-error: "";
+    in-out property <string> login-company: "";
+    in-out property <string> login-username: "";
+    in-out property <string> login-password: "";
+    in-out property <[string]> saved-credential-labels: [];
     in-out property <bool> running: false;
     in-out property <string> content-text: "";
 
     callback toggle-running();
-    callback login(string, string, string);
+    callback login(string, string, string, bool);
+    callback credential-selected(int);
 
     if !logged-in: LoginDialog {
         error-message: root.login-error;
-        login(company, username, password) => {
-            root.login(company, username, password);
+        saved-credentials: root.saved-credential-labels;
+        company <=> root.login-company;
+        username <=> root.login-username;
+        password <=> root.login-password;
+        login(company, username, password, remember) => {
+            root.login(company, username, password, remember);
+        }
+        credential-selected(index) => {
+            root.credential-selected(index);
         }
     }
 

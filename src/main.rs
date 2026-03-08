@@ -1,5 +1,10 @@
 slint::include_modules!();
 
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
 const LOREM_IPSUM: &str = "\
 Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut \
 labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris \
@@ -26,6 +31,66 @@ sunt explicabo.";
 
 const AUTH_INVALID_CREDENTIALS: &str = "Invalid username or password";
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct SavedCredential {
+    company: String,
+    username: String,
+}
+
+const KEYRING_SERVICE: &str = "icapmon";
+
+impl SavedCredential {
+    fn display_label(&self) -> String {
+        format!("{} @ {}", self.username, self.company)
+    }
+
+    fn keyring_key(&self) -> String {
+        format!("{}@{}", self.username, self.company)
+    }
+
+    fn store_password(&self, password: &str) {
+        match keyring::Entry::new(KEYRING_SERVICE, &self.keyring_key()) {
+            Ok(entry) => {
+                if let Err(e) = entry.set_password(password) {
+                    eprintln!("Failed to store password in keyring: {e}");
+                }
+            }
+            Err(e) => eprintln!("Failed to create keyring entry: {e}"),
+        }
+    }
+
+    fn load_password(&self) -> Option<String> {
+        keyring::Entry::new(KEYRING_SERVICE, &self.keyring_key())
+            .ok()
+            .and_then(|entry| entry.get_password().ok())
+    }
+}
+
+fn credentials_path() -> PathBuf {
+    let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    config.join("icapmon").join("credentials.json")
+}
+
+fn load_credentials() -> Vec<SavedCredential> {
+    let path = credentials_path();
+    match std::fs::read_to_string(&path) {
+        Ok(data) => serde_json::from_str(&data).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn save_credentials(creds: &[SavedCredential]) {
+    let path = credentials_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(data) = serde_json::to_string_pretty(creds) {
+        if let Err(e) = std::fs::write(&path, data) {
+            eprintln!("Failed to save credentials: {e}");
+        }
+    }
+}
+
 /// Mock auth POST — returns 401 for "wrongpassword", 200 otherwise.
 fn mock_authenticate(_company: &str, _username: &str, password: &str) -> Result<(), (u16, String)> {
     // TODO: POST to auth endpoint with basic auth
@@ -45,6 +110,12 @@ fn login_result_to_state(result: Result<(), (u16, String)>) -> (bool, slint::Sha
         Ok(()) => (true, Default::default()),
         Err((_status, msg)) => (false, msg.into()),
     }
+}
+
+fn set_credential_labels(app: &App, creds: &[SavedCredential]) {
+    let labels: Vec<slint::SharedString> = creds.iter().map(|c| c.display_label().into()).collect();
+    let model = std::rc::Rc::new(slint::VecModel::from(labels));
+    app.set_saved_credential_labels(model.into());
 }
 
 #[cfg(test)]
@@ -68,6 +139,26 @@ mod tests {
         assert!(mock_authenticate("acme", "user", "").is_ok());
     }
 
+    #[test]
+    fn credential_display_label() {
+        let cred = SavedCredential {
+            company: "acme".into(),
+            username: "jdoe".into(),
+        };
+        assert_eq!(cred.display_label(), "jdoe @ acme");
+    }
+
+    #[test]
+    fn credential_roundtrip() {
+        let creds = vec![
+            SavedCredential { company: "acme".into(), username: "alice".into() },
+            SavedCredential { company: "globex".into(), username: "bob".into() },
+        ];
+        let json = serde_json::to_string(&creds).unwrap();
+        let loaded: Vec<SavedCredential> = serde_json::from_str(&json).unwrap();
+        assert_eq!(creds, loaded);
+    }
+
     slint::slint! {
         import { LoginDialog } from "../ui/login.slint";
 
@@ -77,40 +168,80 @@ mod tests {
 
             in-out property <bool> logged-in: false;
             in-out property <string> login-error: "";
+            in-out property <string> login-company: "";
+            in-out property <string> login-username: "";
+            in-out property <string> login-password: "";
+            in-out property <[string]> saved-credential-labels: [];
 
-            callback login(string, string, string);
+            callback login(string, string, string, bool);
+            callback credential-selected(int);
 
             if !logged-in: LoginDialog {
                 error-message: root.login-error;
-                login(company, username, password) => {
-                    root.login(company, username, password);
+                saved-credentials: root.saved-credential-labels;
+                company <=> root.login-company;
+                username <=> root.login-username;
+                password <=> root.login-password;
+                login(company, username, password, remember) => {
+                    root.login(company, username, password, remember);
+                }
+                credential-selected(index) => {
+                    root.credential-selected(index);
                 }
             }
         }
     }
 
     #[test]
-    fn ui_login_flow() {
+    fn ui_login_and_credential_selection() {
         let app = TestApp::new().unwrap();
+
+        // --- credential selection ---
+        let creds = vec![
+            SavedCredential { company: "acme".into(), username: "alice".into() },
+            SavedCredential { company: "globex".into(), username: "bob".into() },
+        ];
+
+        let labels: Vec<slint::SharedString> = creds.iter().map(|c| c.display_label().into()).collect();
+        let model = Rc::new(slint::VecModel::from(labels));
+        app.set_saved_credential_labels(model.into());
+
+        let creds = Rc::new(creds);
+        let creds_clone = creds.clone();
         let app_weak = app.as_weak();
-        app.on_login(move |company, username, password| {
+        app.on_credential_selected(move |index| {
+            let app = app_weak.upgrade().unwrap();
+            if let Some(cred) = creds_clone.get(index as usize) {
+                app.set_login_company(cred.company.as_str().into());
+                app.set_login_username(cred.username.as_str().into());
+            }
+        });
+
+        app.invoke_credential_selected(1);
+        assert_eq!(app.get_login_company(), "globex");
+        assert_eq!(app.get_login_username(), "bob");
+
+        app.invoke_credential_selected(0);
+        assert_eq!(app.get_login_company(), "acme");
+        assert_eq!(app.get_login_username(), "alice");
+
+        // --- login flow ---
+        let app_weak = app.as_weak();
+        app.on_login(move |company, username, password, _remember| {
             let app = app_weak.upgrade().unwrap();
             let (logged_in, error) = login_result_to_state(mock_authenticate(&company, &username, &password));
             app.set_logged_in(logged_in);
             app.set_login_error(error);
         });
 
-        // starts on login screen
         assert!(!app.get_logged_in());
         assert_eq!(app.get_login_error(), "");
 
-        // wrong password shows error, stays on login
-        app.invoke_login("acme".into(), "user".into(), "wrongpassword".into());
+        app.invoke_login("acme".into(), "user".into(), "wrongpassword".into(), false);
         assert!(!app.get_logged_in());
         assert_eq!(app.get_login_error(), AUTH_INVALID_CREDENTIALS);
 
-        // correct password clears error and logs in
-        app.invoke_login("acme".into(), "user".into(), "goodpass".into());
+        app.invoke_login("acme".into(), "user".into(), "goodpass".into(), false);
         assert!(app.get_logged_in());
         assert_eq!(app.get_login_error(), "");
     }
@@ -119,8 +250,25 @@ mod tests {
 fn main() {
     let app = App::new().unwrap();
 
+    let creds = Rc::new(RefCell::new(load_credentials()));
+    set_credential_labels(&app, &creds.borrow());
+
+    let creds_clone = creds.clone();
     let app_weak = app.as_weak();
-    app.on_login(move |company, username, password| {
+    app.on_credential_selected(move |index| {
+        let app = app_weak.upgrade().unwrap();
+        let creds = creds_clone.borrow();
+        if let Some(cred) = creds.get(index as usize) {
+            app.set_login_company(cred.company.as_str().into());
+            app.set_login_username(cred.username.as_str().into());
+            let pw = cred.load_password().unwrap_or_default();
+            app.set_login_password(pw.into());
+        }
+    });
+
+    let creds_clone = creds.clone();
+    let app_weak = app.as_weak();
+    app.on_login(move |company, username, password, remember| {
         let app = app_weak.upgrade().unwrap();
         let result = mock_authenticate(&company, &username, &password);
         if let Err((status, ref msg)) = result {
@@ -129,6 +277,20 @@ fn main() {
         let (logged_in, error) = login_result_to_state(result);
         app.set_logged_in(logged_in);
         app.set_login_error(error);
+
+        if logged_in && remember {
+            let new_cred = SavedCredential {
+                company: company.to_string(),
+                username: username.to_string(),
+            };
+            new_cred.store_password(&password);
+            let mut creds = creds_clone.borrow_mut();
+            if !creds.contains(&new_cred) {
+                creds.push(new_cred);
+                save_credentials(&creds);
+                set_credential_labels(&app, &creds);
+            }
+        }
     });
 
     let app_weak = app.as_weak();

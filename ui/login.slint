@@ -1,11 +1,16 @@
+import { ComboBox, CheckBox } from "std-widgets.slint";
+
 export component LoginDialog inherits VerticalLayout {
-    property <string> company: "";
-    property <string> username: "";
-    property <string> password: "";
+    in-out property <string> company: "";
+    in-out property <string> username: "";
+    in-out property <string> password: "";
     in property <string> error-message: "";
+    in property <[string]> saved-credentials: [];
+    property <bool> remember-me: false;
     property <bool> login-enabled: company != "" && username != "" && password != "";
 
-    callback login(string, string, string);
+    callback login(string, string, string, bool);
+    callback credential-selected(int);
 
     init => { company-input.focus(); }
 
@@ -35,6 +40,20 @@ export component LoginDialog inherits VerticalLayout {
 
             Rectangle { height: 8px; }
 
+            if saved-credentials.length > 0: VerticalLayout {
+                spacing: 4px;
+
+                Text { text: "Saved credentials"; font-size: 13px; }
+                ComboBox {
+                    model: saved-credentials;
+                    selected(value) => {
+                        credential-selected(self.current-index);
+                        password-input.focus();
+                    }
+                }
+                Rectangle { height: 4px; }
+            }
+
             Text { text: "Company"; font-size: 13px; }
             Rectangle {
                 height: 32px;
@@ -50,7 +69,6 @@ export component LoginDialog inherits VerticalLayout {
                     font-size: 14px;
                     color: black;
                     text <=> company;
-
                 }
             }
 
@@ -69,7 +87,6 @@ export component LoginDialog inherits VerticalLayout {
                     font-size: 14px;
                     color: black;
                     text <=> username;
-
                 }
             }
 
@@ -92,10 +109,15 @@ export component LoginDialog inherits VerticalLayout {
 
                     accepted => {
                         if login-enabled {
-                            login(company, username, password);
+                            login(company, username, password, remember-me);
                         }
                     }
                 }
+            }
+
+            CheckBox {
+                text: "Remember me";
+                checked <=> remember-me;
             }
 
             if error-message != "": Rectangle {
@@ -129,7 +151,7 @@ export component LoginDialog inherits VerticalLayout {
                 login-btn := TouchArea {
                     clicked => {
                         if login-enabled {
-                            login(company, username, password);
+                            login(company, username, password, remember-me);
                         }
                     }
                     mouse-cursor: login-enabled ? pointer : default;
